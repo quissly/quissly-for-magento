@@ -24,6 +24,10 @@ class Billing extends Setup
     /** Automatic top-up's maximum a month: one block at least, 50 at most (Quissly refuses outside). */
     public const TOPUP_MAX_BLOCKS = 50;
 
+    /** Keepz buys top-ups in blocks of 1,000 requests, 250 at most a month. */
+    public const KEEPZ_BLOCK = 1000;
+    public const KEEPZ_MAX_BLOCKS = 250;
+
     /** The maximum suggested when it is first switched on, in blocks. */
     public const TOPUP_DEFAULT_BLOCKS = 3;
 
@@ -60,6 +64,7 @@ class Billing extends Setup
                 'titleTopup' => (string)__('Buy extra requests'),
                 'titleCancel' => (string)__('Cancel your plan?'),
                 'titlePay' => (string)__('Waiting for the payment'),
+                'titlePayNow' => (string)__('Pay with your saved card'),
                 'titleError' => (string)__('Something went wrong'),
                 'confirmCancel' => (string)__('Cancel plan'),
                 'titleRefund' => (string)__('Request a refund'),
@@ -96,18 +101,21 @@ class Billing extends Setup
         }
         $currency = (string)($plans['currency'] ?? 'USD');
         $trialDays = (int)($plans['trial_days'] ?? 0);
-        $open = !empty($plans['billing_open']);
+        $terms = $this->billing->terms($plans, $subscriptions);
+        $open = $terms['open'];
         $eligible = is_array($subscriptions['trial_eligible'] ?? null) ? $subscriptions['trial_eligible'] : [];
 
         $cards = [];
         $discount = 0;
         foreach ($plans['plans'] as $plan) {
-            $card = $this->card($plan, $currency, $trialDays, $open, $eligible);
-            $cards[(string)$plan['id']] = $card + $this->cardWords($plan, $card, $currency, $trialDays, $eligible)
+            $card = $this->card($plan, $currency, $trialDays, $open, $eligible, $terms['vat']);
+            $cards[(string)$plan['id']] = $card
+                + $this->cardWords($plan, $card, $currency, $trialDays, $eligible, $terms)
                 + ['raw' => $plan];
             $discount = max($discount, (int)($plan['annual_discount_pct'] ?? 0));
         }
         $live = $this->billing->livePlans($subscriptions);
+        $unpaid = $this->billing->unpaid($websiteId, $subscriptions);
 
         $families = [];
         $meters = [];
@@ -116,11 +124,14 @@ class Billing extends Setup
         foreach (self::FAMILIES as $family) {
             $familyCards = array_values(array_filter($cards, static fn (array $c) => $c['family'] === $family));
             usort($familyCards, static fn (array $a, array $b) => $a['sort'] <=> $b['sort']);
-            $plan = isset($live[$family]) ? $this->livePlan($live[$family], $cards, $currency) : null;
+            $plan = isset($live[$family])
+                ? $this->livePlan($live[$family], $cards, $currency, $terms, $unpaid)
+                : null;
             $families[$family] = [
                 'label' => $family === 'qchat' ? (string)__('Chat') : (string)__('Search'),
                 'cards' => $familyCards,
                 'plan' => $plan,
+                'ended' => $plan === null ? $this->endedBanners($family, $cards, $unpaid) : [],
             ];
             if ($plan === null) {
                 continue;
@@ -139,7 +150,10 @@ class Billing extends Setup
 
         $this->view = [
             'billing_open' => $open,
-            'discount_pct' => $discount,
+            'annual' => $terms['annual'],
+            'provider' => $terms['provider'],
+            'unseated' => !empty($subscriptions['unseatable_orders']),
+            'discount_pct' => $terms['annual'] ? $discount : 0,
             'families' => $families,
             'meters' => $meters,
             'window' => $this->window($windows),
@@ -147,6 +161,87 @@ class Billing extends Setup
             'invoices' => $this->invoices($websiteId),
         ];
         return $this->view;
+    }
+
+    /**
+     * For a product with no plan: the one that ended unpaid, which can go on with the card it had.
+     *
+     * @param string $family
+     * @param array $cards Plan cards keyed by plan id
+     * @param array $unpaid What StoreBilling::unpaid() answered
+     * @return array Banners
+     */
+    private function endedBanners(string $family, array $cards, array $unpaid): array
+    {
+        foreach ($unpaid as $id => $item) {
+            $card = $cards[(string)($item['plan_id'] ?? '')] ?? null;
+            if (($item['state'] ?? '') === 'cancelled' && !empty($item['card_usable'])
+                && $card !== null && $card['family'] === $family
+            ) {
+                return [[
+                    'tone' => 'critical',
+                    'id' => (string)$id,
+                    'op' => 'restart',
+                    'action' => (string)__('Continue this plan'),
+                    'text' => (string)__(
+                        'Your %1 plan ended because its payment failed. Continue it with the same card, '
+                        . 'or choose a plan.',
+                        $card['name']
+                    ),
+                    'summary' => $this->savedCardCharge($item),
+                ]];
+            }
+        }
+        return [];
+    }
+
+    /**
+     * What paying an unpaid month charges, and which card.
+     *
+     * @param array $item One of StoreBilling::unpaid()'s
+     * @return string
+     */
+    private function savedCardCharge(array $item): string
+    {
+        $amount = $this->money((float)($item['amount'] ?? 0), (string)($item['currency'] ?? 'USD'));
+        $last4 = (string)($item['card_last4'] ?? '');
+        return $last4 !== ''
+            ? (string)__('%1 is charged now to your card ending in %2, VAT included.', $amount, $last4)
+            : (string)__('%1 is charged now to your saved card, VAT included.', $amount);
+    }
+
+    /**
+     * A Keepz month the card did not pay: how much, when it is tried again, and paying it now.
+     *
+     * @param array|null $item One of StoreBilling::unpaid()'s; null when it could not be read
+     * @return array Banner
+     */
+    private function unpaidBanner(?array $item): array
+    {
+        if ($item === null) {
+            return ['tone' => 'critical', 'text' => (string)__(
+                'Your last payment failed. Reload this page in a minute to pay it.'
+            )];
+        }
+        $text = (string)__(
+            'This month\'s payment of %1 failed.',
+            $this->money((float)($item['amount'] ?? 0), (string)($item['currency'] ?? 'USD'))
+        );
+        $next = $this->date((string)($item['next_attempt_at'] ?? ''));
+        if ($next !== '') {
+            $text .= ' ' . (empty($item['last_warning'])
+                ? (string)__('Your card is tried again on %1.', $next)
+                : (string)__('Your card is tried for the last time on %1; if that fails, the plan ends.', $next));
+        }
+        $banner = ['tone' => 'critical', 'text' => $text];
+        if (!empty($item['card_usable']) && ($item['attempts_left'] ?? 1) > 0) {
+            $banner += [
+                'op' => 'pay_unpaid',
+                'action' => (string)__('Pay now'),
+                'summary' => $this->savedCardCharge($item),
+            ];
+        }
+        return $banner;
     }
 
     /**
@@ -159,10 +254,17 @@ class Billing extends Setup
      * @param string $currency
      * @param int $trialDays
      * @param array $eligible
+     * @param array $terms How the store buys (StoreBilling::terms())
      * @return array
      */
-    private function cardWords(array $plan, array $card, string $currency, int $trialDays, array $eligible): array
-    {
+    private function cardWords(
+        array $plan,
+        array $card,
+        string $currency,
+        int $trialDays,
+        array $eligible,
+        array $terms
+    ): array {
         $family = (string)$plan['family'];
         $free = $card['free'];
         $quota = $plan['quotas'][0] ?? [];
@@ -192,7 +294,11 @@ class Billing extends Setup
         }
 
         return [
-            'note_month' => $free ? (string)__('Free forever - no card required') : (string)__('Billed monthly'),
+            'note_month' => $free
+                ? (string)__('Free forever - no card required')
+                : ($terms['vat'] !== ''
+                    ? (string)__('Billed monthly, plus %1% VAT', $terms['vat'])
+                    : (string)__('Billed monthly')),
             'note_year' => $free
                 ? (string)__('Free forever - no card required')
                 : ($card['saving'] !== ''
@@ -202,7 +308,9 @@ class Billing extends Setup
                 ? (string)__('%1-day free trial', $trialDays)
                 : '',
             'feats' => $feats,
-            'topup' => !$free ? $this->topup($extra, $family, $currency) : null,
+            'topup' => !$free
+                ? $this->topup($extra, $family, $currency, null, $terms['provider'] === 'keepz')
+                : null,
         ];
     }
 
@@ -213,27 +321,44 @@ class Billing extends Setup
      * @param string $family
      * @param string $currency
      * @param float|null $current The live plan's maximum, when it is on
+     * @param bool $keepz Bought through Keepz: its own block size, VAT on top
      * @return array|null {min, max, default, min_text, max_text, rate, hint}
      */
-    private function topup($extra, string $family, string $currency, ?float $current = null): ?array
-    {
+    private function topup(
+        $extra,
+        string $family,
+        string $currency,
+        ?float $current = null,
+        bool $keepz = false
+    ): ?array {
         $price = is_array($extra) ? (float)($extra['price'] ?? 0) : 0.0;
         if ($price <= 0) {
             return null;
         }
-        $max = $price * self::TOPUP_MAX_BLOCKS;
+        $default = $price * self::TOPUP_DEFAULT_BLOCKS;
+        $size = (int)($extra['requests'] ?? 0);
+        if ($keepz) {
+            $price = round((float)($extra['rate'] ?? 0) * self::KEEPZ_BLOCK, 2);
+            $size = self::KEEPZ_BLOCK;
+            if ($price <= 0) {
+                return null;
+            }
+        }
+        $max = $price * ($keepz ? self::KEEPZ_MAX_BLOCKS : self::TOPUP_MAX_BLOCKS);
+        $block = [number_format($size), $this->money($price, $currency)];
         return [
             'min' => $this->number($price),
             'max' => $this->number($max),
-            'default' => $this->number($current ?? $price * self::TOPUP_DEFAULT_BLOCKS),
+            'default' => $this->number($current ?? $default),
             'min_text' => $this->money($price, $currency),
             'max_text' => $this->money($max, $currency),
             'rate' => $this->rate($extra, $family, $currency),
-            'hint' => (string)__(
-                'One block of %1 requests (%2) at a time, up to this much a month.',
-                number_format((int)($extra['requests'] ?? 0)),
-                $this->money($price, $currency)
-            ),
+            'hint' => $keepz
+                ? (string)__(
+                    'One block of %1 requests (%2 plus VAT) at a time, up to this much a month before VAT.',
+                    ...$block
+                )
+                : (string)__('One block of %1 requests (%2) at a time, up to this much a month.', ...$block),
         ];
     }
 
@@ -295,16 +420,23 @@ class Billing extends Setup
      * @param array $row {subscription, plan} from GET /subscriptions
      * @param array $cards Plan cards keyed by plan id
      * @param string $currency
+     * @param array $terms How the store buys (StoreBilling::terms())
+     * @param array $unpaid What StoreBilling::unpaid() answered
      * @return array
      */
-    private function livePlan(array $row, array $cards, string $currency): array
+    private function livePlan(array $row, array $cards, string $currency, array $terms, array $unpaid): array
     {
         $sub = $row['subscription'];
         $card = $cards[(string)($sub['plan_id'] ?? '')] ?? null;
         $status = (string)($sub['status'] ?? '');
-        $paddle = ($sub['channel'] ?? '') === 'paddle';
+        $channel = (string)($sub['channel'] ?? '');
+        $paddle = $channel === 'paddle';
         $annual = ($sub['billing_cycle'] ?? '') === 'annual';
         $free = $card !== null && $card['free'];
+        // Keepz sells a subscription (its own channel) or, where those are off, one month at a time
+        // ('direct', which is also the free plan and a plan Quissly gave).
+        $keepz = $channel === 'keepz' || ($channel === 'direct' && $terms['provider'] === 'keepz'
+            && $card !== null && !$free && empty($sub['admin_granted']));
         $ends = $this->date((string)($sub['current_period_end'] ?? ''));
         $cancelling = !empty($sub['cancel_after_period_end']);
         $pending = $cards[(string)($sub['pending_plan_id'] ?? '')] ?? null;
@@ -321,6 +453,9 @@ class Billing extends Setup
             $meta[] = $annual
                 ? (string)__('%1 / year', $card['annual_total'])
                 : (string)__('%1 / month', $card['monthly']);
+            if ($keepz && $terms['vat'] !== '') {
+                $meta[] = (string)__('plus %1% VAT', $terms['vat']);
+            }
         }
         if ($autoOn) {
             $meta[] = (string)__('auto top-up up to %1 a month', $this->money($budget, $currency));
@@ -338,12 +473,20 @@ class Billing extends Setup
                 $ends
             )];
         }
-        if ($status === 'past_due') {
+        if ($status === 'past_due' && $keepz) {
+            $banners[] = $this->unpaidBanner($unpaid[$id] ?? null);
+        } elseif ($status === 'past_due') {
             $banners[] = ['tone' => 'critical', 'text' => (string)__(
                 'Your last payment failed. Update your card to keep the plan.'
             ), 'op' => 'payment_method', 'action' => (string)__('Update card')];
         }
-        if ($cancelling) {
+        if ($cancelling && $keepz) {
+            // Keepz ends a subscription for good, so there is no cancel to undo.
+            $banners[] = ['tone' => 'warning', 'text' => (string)__(
+                'Your plan ends on %1. Nothing more is charged. You can choose a plan again after that.',
+                $ends
+            )];
+        } elseif ($cancelling) {
             $banners[] = ['tone' => 'warning', 'text' => (string)__(
                 'Your plan ends on %1. Nothing more is charged.',
                 $ends
@@ -354,7 +497,7 @@ class Billing extends Setup
                 'Your plan changes to %1 on %2. You keep your current plan until then.',
                 $pending['name'],
                 $ends
-            ), 'op' => 'abort', 'action' => (string)__('Undo the change')];
+            )] + ($keepz ? [] : ['op' => 'abort', 'action' => (string)__('Undo the change')]);
         }
         $promo = (string)($sub['promo_code'] ?? '');
         if ($promo !== '' && ($sub['promo_discount_amount'] ?? null) !== null) {
@@ -381,21 +524,23 @@ class Billing extends Setup
             'meta' => implode(' · ', $meta),
             'banners' => $banners,
             'period_end' => (string)($sub['current_period_end'] ?? ''),
-            'can_change' => $paddle && $pending === null && !$cancelling && $status !== 'past_due',
-            'can_upgrade_free' => !$paddle,
-            'can_cancel' => $paddle && !$cancelling,
+            'pays_on_page' => $keepz,
+            'can_change' => ($paddle || $channel === 'keepz') && $pending === null && !$cancelling
+                && $status !== 'past_due',
+            'can_upgrade_free' => !$paddle && !$keepz,
+            'can_cancel' => ($paddle || $keepz) && !$cancelling,
             'can_card' => $paddle,
-            'can_topup' => $paddle && is_array($extra) && $status === 'active',
-            // Quissly allows it on a trial, active or past-due plan; never bought for one set to cancel.
-            'can_auto_topup' => $paddle && is_array($extra) && in_array($status, ['trial', 'active', 'past_due'], true)
-                && !$cancelling,
+            'can_topup' => ($paddle || $keepz) && is_array($extra) && $status === 'active',
+            // On a trial, active or past-due plan (Keepz: active only); never bought for one set to cancel.
+            'can_auto_topup' => ($paddle || ($keepz && $status === 'active')) && is_array($extra)
+                && in_array($status, ['trial', 'active', 'past_due'], true) && !$cancelling,
             'auto_topup' => [
                 'on' => $autoOn,
                 'label' => $autoOn
                     ? (string)__('Automatic top-up: up to %1 a month.', $this->money($budget, $currency))
                     : (string)__('Automatic top-up is off.'),
-            ] + ($this->topup($extra, $family, $currency, $autoOn ? $budget : null) ?? []),
-            'can_refund' => $paddle && in_array($status, ['active', 'past_due'], true),
+            ] + ($this->topup($extra, $family, $currency, $autoOn ? $budget : null, $keepz) ?? []),
+            'can_refund' => ($paddle || $keepz) && in_array($status, ['active', 'past_due'], true),
             'extra' => is_array($extra) ? [
                 'price' => $this->money((float)$extra['price'], $currency),
                 'requests' => number_format((int)$extra['requests']),
@@ -481,6 +626,10 @@ class Billing extends Setup
         }
         $rows = [];
         foreach ($list['invoices'] as $invoice) {
+            // A payment through Keepz has our own invoice page; its VAT is kept beside the price.
+            $charged = (float)($invoice['amount_charged'] ?? 0);
+            $channel = (string)($invoice['channel'] ?? '');
+            $keepz = in_array($channel, ['keepz', 'direct'], true) && $charged !== 0.0;
             $rows[] = [
                 'id' => (string)($invoice['id'] ?? ''),
                 'date' => $this->date((string)($invoice['issued_at'] ?? $invoice['period_start'] ?? '')),
@@ -490,11 +639,12 @@ class Billing extends Setup
                     $this->date((string)($invoice['period_end'] ?? ''))
                 ),
                 'amount' => $this->money(
-                    (float)($invoice['amount_charged'] ?? 0),
+                    $charged + ($keepz ? (float)($invoice['tax_amount'] ?? 0) : 0.0),
                     (string)($invoice['currency'] ?? 'USD')
                 ),
                 'status' => ucfirst(str_replace('_', ' ', (string)($invoice['status'] ?? ''))),
-                'pdf' => ($invoice['channel'] ?? '') === 'paddle',
+                'pdf' => $channel === 'paddle' || $keepz,
+                'open' => $keepz ? (string)__('View') : (string)__('PDF'),
             ];
         }
         return $rows;

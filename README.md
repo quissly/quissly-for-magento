@@ -83,7 +83,7 @@ everything synced to the first, so it is refused; to move to another Quissly acc
 - **Quissly Admin Panel** - Quissly's own console, signed in for you.
 - **Billing** - your plans and this month's usage, invoices with their PDFs, change plan, buy
   extra requests, automatic top-up, cancel or keep a plan, update your card and request a refund.
-  Every charge is shown before you confirm it; payments go through Paddle, never through Magento.
+  Every charge is shown before you confirm it; payments go through Quissly's payment provider, never through Magento.
 
 ## Configuration
 

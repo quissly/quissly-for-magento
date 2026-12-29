@@ -7,7 +7,10 @@
 -->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:framework:Module/etc/module.xsd">
-    <module name="Quissly_Search">
+    <!-- setup_version is only for Setup/Uninstall: Magento runs a module's uninstall class only when the
+         module has a row in setup_module, and it writes one only for a module that declares this. The
+         schema is declarative (db_schema.xml), so the number never changes. -->
+    <module name="Quissly_Search" setup_version="1.0.0">
         <sequence>
             <module name="Magento_Search"/>
             <module name="Magento_CatalogSearch"/>

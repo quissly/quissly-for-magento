@@ -306,7 +306,8 @@ class Setup extends Template
     /**
      * Everything the plan step shows; null when Quissly's plans could not be loaded.
      *
-     * @return array{billing_open: bool, families: array<string, array>, current: array|null}|null
+     * @return array{billing_open: bool, families: array<string, array>, current: array|null,
+     *               annual: bool, discount_pct: int}|null
      */
     public function planView(): ?array
     {
@@ -328,7 +329,8 @@ class Setup extends Template
         $live = $subscriptions === null ? [] : $this->billing->livePlans($subscriptions);
         $currency = (string)($plans['currency'] ?? 'USD');
         $trialDays = (int)($plans['trial_days'] ?? 0);
-        $open = !empty($plans['billing_open']);
+        $terms = $this->billing->terms($plans, $subscriptions);
+        $open = $terms['open'];
 
         $families = ['qsearch' => [], 'qchat' => []];
         foreach ($plans['plans'] as $plan) {
@@ -336,7 +338,14 @@ class Setup extends Template
             if (!isset($families[$family])) {
                 continue;
             }
-            $families[$family][] = $this->card($plan, $currency, $trialDays, $open, $trialEligible);
+            $families[$family][] = $this->card(
+                $plan,
+                $currency,
+                $trialDays,
+                $open,
+                $trialEligible,
+                $terms['vat']
+            );
         }
         foreach ($families as $family => $cards) {
             usort($cards, static fn (array $a, array $b): int => $a['sort'] <=> $b['sort']);
@@ -356,7 +365,8 @@ class Setup extends Template
             'billing_open' => $open,
             'families' => $families,
             'current' => $current,
-            'discount_pct' => (int)($plans['plans'][0]['annual_discount_pct'] ?? 0),
+            'annual' => $terms['annual'],
+            'discount_pct' => $terms['annual'] ? (int)($plans['plans'][0]['annual_discount_pct'] ?? 0) : 0,
         ];
         return $this->planView;
     }
@@ -369,10 +379,17 @@ class Setup extends Template
      * @param int $trialDays
      * @param bool $open
      * @param array $trialEligible
+     * @param string $vat VAT added to every price, in percent; '' for none
      * @return array
      */
-    protected function card(array $plan, string $currency, int $trialDays, bool $open, array $trialEligible): array
-    {
+    protected function card(
+        array $plan,
+        string $currency,
+        int $trialDays,
+        bool $open,
+        array $trialEligible,
+        string $vat = ''
+    ): array {
         $family = (string)$plan['family'];
         $name = $this->planName($family, (string)($plan['tier'] ?? ''));
         $free = !empty($plan['is_free']);
@@ -417,7 +434,9 @@ class Setup extends Template
             'annual_month' => $annualMonthText,
             'monthly_note' => $free
                 ? (string)__('Free forever - no card')
-                : ($trial ? (string)__('%1-day free trial', $trialDays) : (string)__('billed monthly')),
+                : ($trial ? (string)__('%1-day free trial', $trialDays) : ($vat !== ''
+                    ? (string)__('billed monthly, plus %1% VAT', $vat)
+                    : (string)__('billed monthly'))),
             'annual_note' => $free
                 ? (string)__('Free forever - no card')
                 : (string)__('billed %1 yearly', $this->money($annual, $currency)),
@@ -430,7 +449,9 @@ class Setup extends Template
             'cta' => $free ? (string)__('Start the free plan') : (string)__('Continue with %1', $name),
             'note_monthly' => $free
                 ? (string)__('%1 · free', $name)
-                : (string)__('%1 · %2/mo · billed monthly', $name, $monthlyText),
+                : ($vat !== ''
+                    ? (string)__('%1 · %2/mo · billed monthly, plus %3% VAT', $name, $monthlyText, $vat)
+                    : (string)__('%1 · %2/mo · billed monthly', $name, $monthlyText)),
             'note_annual' => $free
                 ? (string)__('%1 · free', $name)
                 : (string)__('%1 · %2/mo · billed yearly', $name, $annualMonthText),

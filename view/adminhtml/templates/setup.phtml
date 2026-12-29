@@ -210,6 +210,7 @@ $rows = [
                 </div>
                 <?php if ($plans !== null && $plans['current'] === null): ?>
                     <div class="q-plan-head__controls">
+                        <?php if ($plans['annual']): ?>
                         <div class="q-cadence" role="radiogroup"
                              aria-label="<?= $escaper->escapeHtmlAttr(__('Billing')) ?>">
                             <button type="button" role="radio" data-q-cadence="monthly" aria-checked="true">
@@ -221,6 +222,7 @@ $rows = [
                                 <small data-q-saving></small>
                             </button>
                         </div>
+                        <?php endif; ?>
                         <?php /* How a paid plan is paid: an invoice (the default, no payment page) or a card. */ ?>
                         <div class="q-pay-method">
                             <label for="q-pay-method"><?= $escaper->escapeHtml(__('Payment')) ?></label>
@@ -350,16 +352,18 @@ $rows = [
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <?php foreach ([
+                                        <?php foreach (array_filter([
                                             (string)($family === 'qchat'
                                                 ? __('AI chat messages a month')
                                                 : __('Searches a month'))
                                                 => static fn (array $c) => $c['figures'][0][0],
                                             (string)__('Extra requests')
                                                 => static fn (array $c) => $c['figures'][1][0],
-                                            (string)__('Billed yearly') => static fn (array $c) => $c['annual_total'],
+                                            (string)__('Billed yearly') => $plans['annual']
+                                                ? static fn (array $c) => $c['annual_total']
+                                                : null,
                                             (string)__('Free trial') => static fn (array $c) => $c['trial_label'],
-                                        ] as $label => $value): ?>
+                                        ]) as $label => $value): ?>
                                             <tr>
                                                 <th scope="row"><?= $escaper->escapeHtml($label) ?></th>
                                                 <?php foreach ($cards as $card): ?>

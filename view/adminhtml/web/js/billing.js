@@ -12,7 +12,9 @@
  * payment pages in a new tab. It also carries the automatic top-up choice (in the picker for
  * a new plan, and saved on its own for a live one) and the refund request: the server's
  * preview says whether the refund is automatic, and a merchant it does not cover can write
- * to a person instead. Vanilla, no framework.
+ * to a person instead. What a plan paid through Keepz changes or buys is paid on Keepz's page
+ * (data-pay="1"): opened in a new tab, and the page waits for it as it does for a checkout.
+ * Vanilla, no framework.
  *
  * Config (JSON in data-config on [data-q-billing]): endpoint, reload, csrf {name: value},
  * params {name: value} (merged into every POST), text {...}.
@@ -362,25 +364,46 @@
             });
         });
 
-        function waitForPlan(family, tab, payUrl) {
+        /** Send the merchant to pay in `tab`, and ask with `check` (what to post) until it is done. */
+        function waitForPayment(check, tab, payUrl) {
             if (tab) {
                 tab.location.href = payUrl;
             }
             openModal(text.titlePay, text.payWaiting, text.close, closeModal);
             var started = Date.now();
-            (function check() {
-                post({op: 'check', family: family}).then(function (result) {
+            (function ask() {
+                post(check).then(function (result) {
                     if (result && result.ok && result.active) {
                         reload();
                         return;
                     }
                     if (Date.now() - started < PAY_POLL_FOR_MS) {
-                        window.setTimeout(check, PAY_POLL_MS);
+                        window.setTimeout(ask, PAY_POLL_MS);
                     } else {
                         $('[data-q-modal-body]').textContent = text.payTimeout;
                     }
                 });
             })();
+        }
+
+        /** An op that answers a payment page. Called from the confirming click, so no popup blocker stops the tab. */
+        function payInTab(data) {
+            var tab = window.open('', '_blank');
+            data.pay = 1;
+            post(data).then(function (result) {
+                if (result && result.ok && result.pay_url) {
+                    waitForPayment(result.check, tab, result.pay_url);
+                    return;
+                }
+                if (tab) {
+                    tab.close();
+                }
+                if (result && result.ok) {
+                    reload();
+                    return;
+                }
+                fail(result && result.message);
+            });
         }
 
         $$('[data-q-confirm]').forEach(function (button) {
@@ -396,21 +419,22 @@
                     // A live paid plan: show what the change does before it is made.
                     openModal(text.titleChange, text.working, text.working, null);
                     modalOk.disabled = true;
-                    post({op: 'change_preview', id: sub, plan_id: planId}).then(function (result) {
+                    var pay = $('[data-q-picker]', section).getAttribute('data-pay') === '1';
+                    post({op: 'change_preview', id: sub, plan_id: planId, pay: pay ? 1 : 0}).then(function (result) {
                         if (!result || !result.ok) {
                             fail(result && result.message);
                             modalOk.disabled = true;
                             return;
                         }
                         openModal(text.titleChange, result.summary, result.confirm, function () {
-                            finish({op: 'change', id: sub, plan_id: planId});
+                            (pay ? payInTab : finish)({op: 'change', id: sub, plan_id: planId, family: family});
                         });
                     });
                     return;
                 }
                 // No plan yet (or the free one): start the chosen plan. The payment tab is opened
                 // inside the click so no popup blocker stops it. The automatic top-up choice goes
-                // with the checkout: Paddle's card form cannot carry it.
+                // with the checkout: the payment page cannot carry it.
                 var card = $('[data-q-pick="' + planId + '"]', section);
                 var annual = $('[data-q-cycle="annual"][aria-checked="true"]', section);
                 var topupBox = $('[data-q-autotopup]', section);
@@ -435,7 +459,7 @@
                         return;
                     }
                     if (result && result.ok && result.pay_url) {
-                        waitForPlan(family, tab, result.pay_url);
+                        waitForPayment({op: 'check', family: family}, tab, result.pay_url);
                         return;
                     }
                     if (tab) {
@@ -461,20 +485,27 @@
                     });
                     return;
                 }
+                if (op === 'pay_unpaid' || op === 'restart') {
+                    openModal(text.titlePayNow, button.getAttribute('data-summary'), button.textContent.trim(), function () {
+                        finish({op: op, id: id});
+                    });
+                    return;
+                }
                 if (op === 'topup_preview') {
                     // The key is minted when the dialog opens and resent on a retry, so a double
                     // click or a lost answer charges the card once.
                     var key = uuid();
+                    var paysOnPage = button.getAttribute('data-pay') === '1';
                     openModal(text.titleTopup, text.working, text.working, null);
                     modalOk.disabled = true;
-                    post({op: 'topup_preview', id: id}).then(function (result) {
+                    post({op: 'topup_preview', id: id, pay: paysOnPage ? 1 : 0}).then(function (result) {
                         if (!result || !result.ok) {
                             fail(result && result.message);
                             modalOk.disabled = true;
                             return;
                         }
                         openModal(text.titleTopup, result.summary, result.confirm, function () {
-                            finish({op: 'topup', id: id, idempotency_key: key});
+                            (paysOnPage ? payInTab : finish)({op: 'topup', id: id, idempotency_key: key});
                         });
                     });
                     return;

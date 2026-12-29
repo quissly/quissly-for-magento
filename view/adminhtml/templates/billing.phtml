@@ -27,6 +27,15 @@ $view = $block->view();
                     </div>
                 <?php endif; ?>
 
+                <?php if ($view['unseated']): ?>
+                    <div class="q-banner q-banner--critical">
+                        <?= $escaper->escapeHtml(__(
+                            'We received a payment that could not be turned into a plan. Contact Quissly support: '
+                            . 'we will put it right or return the money.'
+                        )) ?>
+                    </div>
+                <?php endif; ?>
+
                 <?php foreach ($view['families'] as $family => $item): ?>
                     <?php $plan = $item['plan']; ?>
                     <section class="q-section" data-q-family="<?= $escaper->escapeHtmlAttr($family) ?>">
@@ -50,13 +59,14 @@ $view = $block->view();
                             <?php endif; ?>
                         </div>
 
-                        <?php foreach ($plan['banners'] ?? [] as $banner): ?>
+                        <?php foreach ($plan['banners'] ?? $item['ended'] as $banner): ?>
                             <div class="q-banner q-banner--<?= $escaper->escapeHtmlAttr($banner['tone']) ?>">
                                 <span><?= $escaper->escapeHtml($banner['text']) ?></span>
                                 <?php if (!empty($banner['op'])): ?>
                                     <button type="button" class="q-button"
                                             data-q-op="<?= $escaper->escapeHtmlAttr($banner['op']) ?>"
-                                            data-id="<?= $escaper->escapeHtmlAttr($plan['id']) ?>">
+                                            data-id="<?= $escaper->escapeHtmlAttr($banner['id'] ?? $plan['id']) ?>"
+                                            data-summary="<?= $escaper->escapeHtmlAttr($banner['summary'] ?? '') ?>">
                                         <?= $escaper->escapeHtml($banner['action']) ?>
                                     </button>
                                 <?php endif; ?>
@@ -76,10 +86,16 @@ $view = $block->view();
                                 <button type="button" class="q-button q-button--tertiary q-button--critical"
                                         data-q-op="cancel_confirm"
                                         data-id="<?= $escaper->escapeHtmlAttr($plan['id']) ?>"
-                                        data-summary="<?= $escaper->escapeHtmlAttr(__(
-                                            'Your plan stays until the end of the paid period, then ends. '
-                                            . 'Nothing is refunded, and you can keep it any time before then.'
-                                        )) ?>">
+                                        data-summary="<?= $escaper->escapeHtmlAttr($plan['pays_on_page']
+                                            ? __(
+                                                'Your plan stays until the end of the paid month, then ends. '
+                                                . 'Nothing is refunded, and this cannot be undone; you can choose a '
+                                                . 'plan again after that.'
+                                            )
+                                                 : __(
+                                                     'Your plan stays until the end of the paid period, then ends. '
+                                                     . 'Nothing is refunded, and you can keep it any time before then.'
+                                                 )) ?>">
                                     <?= $escaper->escapeHtml(__('Cancel subscription')) ?>
                                 </button>
                             <?php endif; ?>
@@ -101,8 +117,9 @@ $view = $block->view();
                         ?>
                         <div class="q-stack q-stack--block q-stack--large" data-q-picker
                              data-sub="<?= $escaper->escapeHtmlAttr($changing ? $plan['id'] : '') ?>"
+                             data-pay="<?= $changing && $plan['pays_on_page'] ? '1' : '0' ?>"
                              data-current="<?= $escaper->escapeHtmlAttr($plan['plan_id'] ?? '') ?>" hidden>
-                            <?php if (!$changing): ?>
+                            <?php if (!$changing && $view['annual']): ?>
                                 <div class="q-stack">
                                     <div class="q-seg" role="radiogroup"
                                          aria-label="<?= $escaper->escapeHtmlAttr(__('Billing cadence')) ?>">
@@ -310,10 +327,17 @@ $view = $block->view();
                             <?php endforeach; ?>
                         </div>
                         <p class="q-text-quiet">
-                            <?= $escaper->escapeHtml(__(
-                                'Extra requests are bought in blocks and charged to your card at once. '
-                                . 'They carry over to next month while your plan continues.'
-                            )) ?>
+                            <?= $escaper->escapeHtml(
+                                array_filter(array_column(array_column($view['extras'], 'plan'), 'pays_on_page'))
+                                    ? __(
+                                        'Extra requests are bought in blocks and paid on the page that opens. '
+                                        . 'They carry over to next month while your plan continues.'
+                                    )
+                                    : __(
+                                        'Extra requests are bought in blocks and charged to your card at once. '
+                                        . 'They carry over to next month while your plan continues.'
+                                    )
+                            ) ?>
                         </p>
                         <?php
                         $buyable = array_filter(
@@ -373,7 +397,8 @@ $view = $block->view();
                             <div class="q-stack">
                                 <?php foreach ($buyable as $extra): ?>
                                     <button type="button" class="q-button" data-q-op="topup_preview"
-                                            data-id="<?= $escaper->escapeHtmlAttr($extra['plan']['id']) ?>">
+                                            data-id="<?= $escaper->escapeHtmlAttr($extra['plan']['id']) ?>"
+                                            data-pay="<?= $extra['plan']['pays_on_page'] ? '1' : '0' ?>">
                                         <?= $escaper->escapeHtml(count($buyable) > 1
                                             ? __('%1: %2', $extra['label'], $extra['plan']['extra']['label'])
                                             : $extra['plan']['extra']['label']) ?>
@@ -414,7 +439,7 @@ $view = $block->view();
                                         <div class="q-list__aside">
                                             <button type="button" class="q-button" data-q-op="invoice_pdf"
                                                     data-id="<?= $escaper->escapeHtmlAttr($invoice['id']) ?>">
-                                                <?= $escaper->escapeHtml(__('PDF')) ?>
+                                                <?= $escaper->escapeHtml($invoice['open']) ?>
                                             </button>
                                         </div>
                                     <?php endif; ?>
@@ -427,16 +452,18 @@ $view = $block->view();
                 <?php
                 $paid = array_filter(
                     array_column($view['families'], 'plan'),
-                    static fn ($p) => $p && $p['can_card']
+                    static fn ($p) => $p && ($p['can_card'] || $p['pays_on_page'])
                 );
                 ?>
                 <section class="q-section">
                     <h2 class="q-section__heading"><?= $escaper->escapeHtml(__('Payment method')) ?></h2>
                     <p class="q-text-quiet">
-                        <?= $escaper->escapeHtml(__(
-                            'Payments are processed by Paddle, Quissly\'s merchant of record. '
-                            . 'Your card is never stored here.'
-                        )) ?>
+                        <?= $escaper->escapeHtml($view['provider'] === 'keepz'
+                            ? __('Payments are processed by Keepz. Your card is never stored here.')
+                            : __(
+                                'Payments are processed by Paddle, Quissly\'s merchant of record. '
+                                . 'Your card is never stored here.'
+                            )) ?>
                     </p>
                     <?php if ($paid !== []): ?>
                         <div class="q-list" role="list">
@@ -445,15 +472,22 @@ $view = $block->view();
                                     <div class="q-list__main">
                                         <span class="q-list__label"><?= $escaper->escapeHtml($plan['name']) ?></span>
                                         <span class="q-list__note">
-                                            <?= $escaper->escapeHtml(__('Card on file with Paddle')) ?>
+                                            <?= $escaper->escapeHtml($plan['can_card']
+                                                ? __('Card on file with Paddle')
+                                                : __(
+                                                    'Paid by card through Keepz. To use another card, cancel the '
+                                                    . 'plan and choose it again when the paid month ends.'
+                                                )) ?>
                                         </span>
                                     </div>
+                                    <?php if ($plan['can_card']): ?>
                                     <div class="q-list__aside">
                                         <button type="button" class="q-button" data-q-op="payment_method"
                                                 data-id="<?= $escaper->escapeHtmlAttr($plan['id']) ?>">
                                             <?= $escaper->escapeHtml(__('Update card')) ?>
                                         </button>
                                     </div>
+                                    <?php endif; ?>
                                 </div>
                             <?php endforeach; ?>
                         </div>
