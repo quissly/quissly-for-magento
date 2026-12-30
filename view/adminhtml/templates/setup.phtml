@@ -223,14 +223,14 @@ $rows = [
                             </button>
                         </div>
                         <?php endif; ?>
-                        <?php /* How a paid plan is paid: an invoice (the default, no payment page) or a card. */ ?>
+                        <?php /* How a paid plan is paid: an invoice (agreed with Quissly) or, on Keepz, a card. */ ?>
                         <div class="q-pay-method">
                             <label for="q-pay-method"><?= $escaper->escapeHtml(__('Payment')) ?></label>
                             <select id="q-pay-method" class="admin__control-select" data-q-pay-method>
-                                <option value="invoice" selected>
-                                    <?= $escaper->escapeHtml(__('Manual invoice')) ?>
-                                </option>
-                                <option value="card"><?= $escaper->escapeHtml(__('Credit card')) ?></option>
+                                <?php if ($plans['card']): ?>
+                                <option value="card" selected><?= $escaper->escapeHtml(__('Credit card')) ?></option>
+                                <?php endif; ?>
+                                <option value="invoice"><?= $escaper->escapeHtml(__('Manual invoice')) ?></option>
                             </select>
                         </div>
                     </div>
@@ -252,13 +252,6 @@ $rows = [
                     )) ?>
                 </div>
             <?php else: ?>
-                <?php if (!$plans['billing_open']): ?>
-                    <div class="q-notice q-notice--warn">
-                        <?= $escaper->escapeHtml(
-                            __('Paid plans open soon. Start on the free plan now and upgrade any time.')
-                        ) ?>
-                    </div>
-                <?php endif; ?>
                 <?php /* Each option says what it adds, so nobody has to know what QSearch or QChat is. */ ?>
                 <p class="q-listhead" id="q-want"><?= $escaper->escapeHtml(__('What do you want on your store?')) ?></p>
                 <div class="q-tabs q-tabs--choices" role="tablist" aria-labelledby="q-want">
@@ -395,6 +388,13 @@ $rows = [
                         ) ?>
                     </span>
                     <?php endif; ?>
+                </div>
+                <div class="q-notice q-notice--warn" data-q-invoice hidden>
+                    <?= $escaper->escapeHtml(__(
+                        'Choose manual invoice only if you have already agreed it with Quissly. '
+                        . 'If not, write to %1 first. The plan starts working once we switch it on.',
+                        '<a href="mailto:' . $block::CONTACT . '">' . $block::CONTACT . '</a>'
+                    ), ['a']) ?>
                 </div>
                 <div class="q-notice" data-q-pay hidden>
                     <?= $escaper->escapeHtml(__(

@@ -103,6 +103,7 @@ class Billing extends Setup
         $trialDays = (int)($plans['trial_days'] ?? 0);
         $terms = $this->billing->terms($plans, $subscriptions);
         $open = $terms['open'];
+        $trialDays = $open ? $trialDays : 0; // A trial starts at a card checkout.
         $eligible = is_array($subscriptions['trial_eligible'] ?? null) ? $subscriptions['trial_eligible'] : [];
 
         $cards = [];
@@ -438,7 +439,6 @@ class Billing extends Setup
         $card = $cards[(string)($sub['plan_id'] ?? '')] ?? null;
         $status = (string)($sub['status'] ?? '');
         $channel = (string)($sub['channel'] ?? '');
-        $paddle = $channel === 'paddle';
         $annual = ($sub['billing_cycle'] ?? '') === 'annual';
         $free = $card !== null && $card['free'];
         // Keepz sells a subscription (its own channel) or, where those are off, one month at a time
@@ -485,8 +485,9 @@ class Billing extends Setup
             $banners[] = $this->unpaidBanner($unpaid[$id] ?? null);
         } elseif ($status === 'past_due') {
             $banners[] = ['tone' => 'critical', 'text' => (string)__(
-                'Your last payment failed. Update your card to keep the plan.'
-            ), 'op' => 'payment_method', 'action' => (string)__('Update card')];
+                'Your last payment has not arrived. Write to %1 to keep the plan.',
+                self::CONTACT
+            )];
         }
         if ($cancelling && $keepz) {
             // Keepz ends a subscription for good, so there is no cancel to undo.
@@ -534,22 +535,20 @@ class Billing extends Setup
             'banners' => $banners,
             'period_end' => (string)($sub['current_period_end'] ?? ''),
             'pays_on_page' => $keepz,
-            'can_change' => ($paddle || $channel === 'keepz') && $pending === null && !$cancelling
+            'can_change' => $channel === 'keepz' && $pending === null && !$cancelling
                 && $status !== 'past_due',
-            'can_upgrade_free' => !$paddle && !$keepz,
-            'can_cancel' => ($paddle || $keepz) && !$cancelling,
-            'can_card' => $paddle,
-            'can_topup' => ($paddle || $keepz) && is_array($extra) && $status === 'active',
-            // On a trial, active or past-due plan (Keepz: active only); never bought for one set to cancel.
-            'can_auto_topup' => ($paddle || ($keepz && $status === 'active')) && is_array($extra)
-                && in_array($status, ['trial', 'active', 'past_due'], true) && !$cancelling,
+            'can_upgrade_free' => !$keepz,
+            'can_cancel' => $keepz && !$cancelling,
+            'can_topup' => $keepz && is_array($extra) && $status === 'active',
+            // On an active plan; never bought for one set to cancel.
+            'can_auto_topup' => $keepz && $status === 'active' && is_array($extra) && !$cancelling,
             'auto_topup' => [
                 'on' => $autoOn,
                 'label' => $autoOn
                     ? (string)__('Automatic top-up: up to %1 a month.', $this->money($budget, $currency))
                     : (string)__('Automatic top-up is off.'),
             ] + ($this->topup($extra, $family, $currency, $autoOn ? $budget : null, $keepz) ?? []),
-            'can_refund' => ($paddle || $keepz) && in_array($status, ['active', 'past_due'], true),
+            'can_refund' => $keepz && in_array($status, ['active', 'past_due'], true),
             'extra' => is_array($extra) ? [
                 'price' => $this->money((float)$extra['price'], $currency),
                 'requests' => number_format((int)$extra['requests']),
@@ -652,7 +651,7 @@ class Billing extends Setup
                     (string)($invoice['currency'] ?? 'USD')
                 ),
                 'status' => ucfirst(str_replace('_', ' ', (string)($invoice['status'] ?? ''))),
-                'pdf' => $channel === 'paddle' || $keepz,
+                'pdf' => $keepz,
                 'open' => $keepz ? (string)__('View') : (string)__('PDF'),
             ];
         }

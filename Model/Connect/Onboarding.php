@@ -138,8 +138,8 @@ class Onboarding
     /**
      * A paid plan the merchant chose to pay by manual invoice.
      *
-     * Quissly's store billing API has no invoice option yet, so the choice is kept here (and
-     * logged) and the plan step goes straight on to Go live, with no payment page.
+     * No checkout: the choice is kept here (and logged), Quissly's team is told (InstallNotice::invoice())
+     * and switches the plan on by hand, and the plan step goes straight on to Go live.
      *
      * @param string $planId
      * @param string $planName

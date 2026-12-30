@@ -71,18 +71,20 @@ class StoreBilling
     /**
      * How this store buys, from the two answers above.
      *
-     * A backend older than Keepz sends none of the store's own fields: that is Paddle, monthly or yearly.
+     * Cards are taken by Keepz only, for the stores Quissly put on it; every other store pays by invoice.
      *
      * @param array $plans What plans() answered
      * @param array|null $subscriptions What subscriptions() answered
-     * @return array{provider: string, open: bool, annual: bool, vat: string} vat: percent added to every price, or ''
+     * @return array{provider: string, open: bool, annual: bool, vat: string} provider: 'keepz' or '';
+     *                                      open: a card can be paid with now; vat: percent added to every price, or ''
      */
     public function terms(array $plans, ?array $subscriptions): array
     {
         $vat = (float)($subscriptions['vat_rate'] ?? 0) * 100;
+        $keepz = ($subscriptions['provider'] ?? '') === 'keepz';
         return [
-            'provider' => (string)($subscriptions['provider'] ?? 'paddle'),
-            'open' => !empty($subscriptions['billing_open'] ?? $plans['billing_open'] ?? false),
+            'provider' => $keepz ? 'keepz' : '',
+            'open' => $keepz && !empty($subscriptions['billing_open'] ?? $plans['billing_open'] ?? false),
             'annual' => !isset($subscriptions['billing_cycles'])
                 || in_array('annual', (array)$subscriptions['billing_cycles'], true),
             'vat' => $vat > 0 ? rtrim(rtrim(number_format($vat, 2, '.', ''), '0'), '.') : '',
@@ -206,7 +208,7 @@ class StoreBilling
      * One plan-management call on a subscription.
      *
      * Ops: invoice_pdf (GET, id is the invoice), change_preview / change {plan_id},
-     * topup_preview / topup {idempotency_key}, cancel, resume, abort, payment_method,
+     * topup_preview / topup {idempotency_key}, cancel, resume, abort,
      * auto_topup {max_usd}, refund_preview, refund, refund_claim {reason}, and for a Keepz month
      * that was not paid pay_unpaid / restart. With pay_links, change and topup may answer a
      * pay_url to open: Keepz charges on its own page.
@@ -228,7 +230,6 @@ class StoreBilling
             'cancel' => ['POST', '/subscriptions/%s/cancel'],
             'resume' => ['POST', '/subscriptions/%s/resume'],
             'abort' => ['POST', '/subscriptions/%s/abort-scheduled-change'],
-            'payment_method' => ['POST', '/subscriptions/%s/payment-method'],
             'auto_topup' => ['POST', '/subscriptions/%s/auto-topup'],
             'refund_preview' => ['POST', '/subscriptions/%s/refund/preview'],
             'refund' => ['POST', '/subscriptions/%s/refund'],
@@ -243,8 +244,7 @@ class StoreBilling
         $result = $this->request($method, sprintf($path, $id), $websiteId, $method === 'POST' ? $body : null);
         $url = (string)($result['data']['url'] ?? $result['data']['pay_url'] ?? '');
         // A link opened in the merchant's browser must be a real https page.
-        $opensLink = in_array($op, ['invoice_pdf', 'payment_method'], true)
-            || ($result['data']['kind'] ?? '') === 'pay';
+        $opensLink = $op === 'invoice_pdf' || ($result['data']['kind'] ?? '') === 'pay';
         if ($result['ok'] && $opensLink && !str_starts_with($url, 'https://')) {
             return ['ok' => false, 'data' => [], 'message' => $this->message(0, '')];
         }

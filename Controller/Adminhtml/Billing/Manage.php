@@ -233,7 +233,6 @@ class Manage extends Action implements HttpPostActionInterface
                 }
                 return $this->done($result);
 
-            case 'payment_method':
             case 'invoice_pdf':
                 $result = $this->billing->manage($websiteId, $op, $id);
                 $url = (string)($result['data']['url'] ?? $result['data']['pay_url'] ?? '');

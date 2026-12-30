@@ -28,6 +28,9 @@ use Quissly\Search\Model\Connect\StoreFacts;
  */
 class Setup extends Template
 {
+    /** Where a store asks for an invoice. */
+    public const CONTACT = 'info@quissly.com';
+
     /** @var array|null|false Plan view, built once per request; false = not built yet */
     private $planView = false;
 
@@ -306,7 +309,7 @@ class Setup extends Template
     /**
      * Everything the plan step shows; null when Quissly's plans could not be loaded.
      *
-     * @return array{billing_open: bool, families: array<string, array>, current: array|null,
+     * @return array{card: bool, families: array<string, array>, current: array|null,
      *               annual: bool, discount_pct: int}|null
      */
     public function planView(): ?array
@@ -330,7 +333,8 @@ class Setup extends Template
         $currency = (string)($plans['currency'] ?? 'USD');
         $trialDays = (int)($plans['trial_days'] ?? 0);
         $terms = $this->billing->terms($plans, $subscriptions);
-        $open = $terms['open'];
+        // A trial starts at a card checkout; an invoiced plan is switched on by hand, so none is promised.
+        $trialDays = $terms['open'] ? $trialDays : 0;
 
         $families = ['qsearch' => [], 'qchat' => []];
         foreach ($plans['plans'] as $plan) {
@@ -342,7 +346,7 @@ class Setup extends Template
                 $plan,
                 $currency,
                 $trialDays,
-                $open,
+                true, // Any plan can be paid by invoice.
                 $trialEligible,
                 $terms['vat']
             );
@@ -368,7 +372,7 @@ class Setup extends Template
         }
 
         $this->planView = [
-            'billing_open' => $open,
+            'card' => $terms['open'],
             'families' => $families,
             'current' => $current,
             'annual' => $terms['annual'],

@@ -14,6 +14,7 @@ use Magento\Framework\Controller\Result\JsonFactory;
 use Quissly\Search\Model\Api\StoreBilling;
 use Quissly\Search\Model\Connect\Onboarding;
 use Quissly\Search\Model\Connect\PlanGate;
+use Quissly\Search\Model\Events\InstallNotice;
 
 /**
  * The plan step, against Quissly's store billing API.
@@ -22,7 +23,7 @@ use Quissly\Search\Model\Connect\PlanGate;
  *              answers a payment link the page opens in a new tab
  * op=check     whether a plan of that product is live yet (after paying)
  * op=keep      carry on with the plan the store already has
- * op=invoice   a paid plan paid by manual invoice: no checkout, recorded, on to Go live
+ * op=invoice   a paid plan paid by manual invoice: no checkout, Quissly is told, on to Go live
  * op=later     carry on without one - only while the plans cannot be loaded,
  *              so a Quissly outage never strands a merchant on this step
  *
@@ -39,13 +40,15 @@ class Plan extends Action implements HttpPostActionInterface
      * @param StoreBilling $billing
      * @param JsonFactory $jsonFactory
      * @param PlanGate $planGate
+     * @param InstallNotice $notice
      */
     public function __construct(
         Action\Context $context,
         private readonly Onboarding $onboarding,
         private readonly StoreBilling $billing,
         private readonly JsonFactory $jsonFactory,
-        private readonly PlanGate $planGate
+        private readonly PlanGate $planGate,
+        private readonly InstallNotice $notice
     ) {
         parent::__construct($context);
     }
@@ -110,7 +113,8 @@ class Plan extends Action implements HttpPostActionInterface
             case 'invoice':
                 $planId = (string)$request->getParam('plan_id');
                 $plan = null;
-                foreach ((array)($this->billing->plans($websiteId)['plans'] ?? []) as $row) {
+                $priceList = $this->billing->plans($websiteId) ?? [];
+                foreach ((array)($priceList['plans'] ?? []) as $row) {
                     if ((string)($row['id'] ?? '') === $planId && empty($row['is_free'])) {
                         $plan = $row;
                     }
@@ -120,11 +124,20 @@ class Plan extends Action implements HttpPostActionInterface
                 }
                 $family = (string)($plan['family'] ?? 'qsearch');
                 $label = (string)($plan['name'] ?? '') ?: ucfirst((string)($plan['tier'] ?? ''));
-                $this->onboarding->invoiceChosen(
-                    $planId,
-                    trim(($family === 'qchat' ? 'QChat' : 'QSearch') . ' ' . $label),
-                    $family,
-                    (string)$request->getParam('billing_cycle')
+                $name = trim(($family === 'qchat' ? 'QChat' : 'QSearch') . ' ' . $label);
+                $annual = $request->getParam('billing_cycle') === 'annual';
+                $this->onboarding->invoiceChosen($planId, $name, $family, $annual ? 'annual' : 'monthly');
+                $user = $this->_auth->getUser();
+                $this->notice->invoice(
+                    $name,
+                    sprintf(
+                        '%s %s / %s',
+                        (string)($plan[$annual ? 'price_annual' : 'price_monthly'] ?? 0),
+                        (string)($priceList['currency'] ?? 'USD'),
+                        $annual ? 'year' : 'month'
+                    ),
+                    $user === null ? '' : (string)$user->getEmail(),
+                    time()
                 );
                 return $result->setData(['ok' => true, 'kind' => 'invoice']);
 

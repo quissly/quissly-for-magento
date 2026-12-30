@@ -440,6 +440,10 @@
                 submit.disabled = !card;
                 submit.textContent = card ? card.getAttribute('data-cta') : (text.pickPlan || '');
             }
+            var invoiceBox = $('[data-q-invoice]');
+            if (invoiceBox) {
+                invoiceBox.hidden = !byInvoice(card);
+            }
             if (note) {
                 note.textContent = card
                     ? card.getAttribute(cadence === 'annual' ? 'data-note-annual' : 'data-note-monthly')
@@ -449,7 +453,12 @@
         }
 
         // How a paid plan is paid ([data-q-pay-method], where the page offers it): a manual
-        // invoice needs no payment page, so the plan step goes straight on to Go live.
+        // invoice needs no payment page, so the plan step goes straight on to Go live. The page
+        // offers a card only to a store that can pay with one.
+        function payByCard() {
+            return !!$('[data-q-pay-method] option[value="card"]');
+        }
+
         function byInvoice(card) {
             var method = $('[data-q-pay-method]');
             return !!method && method.value === 'invoice' && !!card && card.getAttribute('data-free') !== '1';
@@ -489,7 +498,10 @@
             if (!keep || keep.closest('[data-q-plans]') !== grid) {
                 var popular = grid ? $('[data-q-plan].is-popular:not([aria-disabled="true"])', grid) : null;
                 var first = enabledCards(grid)[0] || null;
-                selected = (popular || first) ? (popular || first).getAttribute('data-plan-id') : null;
+                // Where only an invoice can pay, start on the free plan: a paid one is agreed with Quissly first.
+                var free = !payByCard() && grid ? $('[data-q-plan][data-free="1"]:not([aria-disabled="true"])', grid) : null;
+                var start = free || popular || first;
+                selected = start ? start.getAttribute('data-plan-id') : null;
             }
             renderPlanChoice();
         }

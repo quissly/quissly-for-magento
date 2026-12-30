@@ -172,6 +172,9 @@ single website, or give each website its own Quissly connection.
   it: the store's address, name and contact email, the module's, Magento's and
   PHP's versions, the store's country and language. An update sends nothing.
   Removing it with `bin/magento module:uninstall` is told the same way.
+- **Invoice request:** when you choose to pay a plan by manual invoice in Quissly Setup, Quissly is sent
+  the same store details, the email of the admin who chose it, and the plan and its price, so that its
+  team can send the invoice and switch the plan on.
 - Credentials are encrypted with Magento's own encryption and never reach the browser or the logs.
 
 ## Check the safety net (optional, two minutes)

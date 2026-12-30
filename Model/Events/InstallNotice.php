@@ -26,6 +26,8 @@ use Quissly\Search\Model\Config\Settings;
  * with no version report yet and no connected website is a new one; any other store was only
  * updated and sends nothing. When Quissly does not take it, it is tried again an hour later.
  *
+ * A request to pay a plan by invoice (Setup's plan step) goes the same way, at once.
+ *
  * A removal is told by Setup/Uninstall, once: only `bin/magento module:uninstall` runs it. Disabling
  * the module or deleting its files runs none of its code and stays unseen.
  */
@@ -36,6 +38,8 @@ class InstallNotice
     private const TOKEN = '3wej2Q6Rfb3c79GvneDPhj1FDhB9oz_dxgNWqpehCE4';
     /** {pending, tried_at, installed_at} */
     public const FLAG = 'quissly_install_notice';
+    /** An invoice request Quissly has not taken yet: {admin_email, plan, price, tried_at} */
+    public const FLAG_INVOICE = 'quissly_invoice_notice';
     public const RETRY = 3600;
     /** Quissly's limits, in characters. */
     private const FIELDS = [
@@ -77,6 +81,7 @@ class InstallNotice
      */
     public function run(int $now): void
     {
+        $this->sendInvoice($now);
         $state = $this->flags->getFlagData(self::FLAG);
         if (!is_array($state)) {
             $new = $this->isNewStore();
@@ -93,6 +98,56 @@ class InstallNotice
         if (($status >= 200 && $status < 300) || $status === 422) {
             $state['pending'] = false;
             $this->flags->saveFlag(self::FLAG, $state);
+        }
+    }
+
+    /**
+     * The merchant asks to pay a plan by invoice.
+     *
+     * Quissly's team sends it and switches the plan on by hand, so they are told now, and by the cron an
+     * hour later when this did not reach them.
+     *
+     * @param string $plan
+     * @param string $price in words, e.g. "$89 / month"
+     * @param string $adminEmail
+     * @param int $now
+     * @return void
+     */
+    public function invoice(string $plan, string $price, string $adminEmail, int $now): void
+    {
+        $this->flags->saveFlag(
+            self::FLAG_INVOICE,
+            ['plan' => $plan, 'price' => $price, 'admin_email' => $adminEmail, 'tried_at' => 0]
+        );
+        $this->sendInvoice($now);
+    }
+
+    /**
+     * Send an invoice request when one is due. Never throws.
+     *
+     * @param int $now
+     * @return void
+     */
+    private function sendInvoice(int $now): void
+    {
+        try {
+            $request = $this->flags->getFlagData(self::FLAG_INVOICE);
+            if (!is_array($request) || $now - (int)($request['tried_at'] ?? 0) < self::RETRY) {
+                return;
+            }
+            $request['tried_at'] = $now;
+            $this->flags->saveFlag(self::FLAG_INVOICE, $request);
+            $status = $this->post([
+                'event' => 'invoice_requested',
+                'plan' => mb_substr((string)($request['plan'] ?? ''), 0, 255),
+                'price' => mb_substr((string)($request['price'] ?? ''), 0, 100),
+                'admin_email' => mb_substr((string)($request['admin_email'] ?? ''), 0, 255),
+            ] + $this->body());
+            if (($status >= 200 && $status < 300) || $status === 422) {
+                $this->flags->deleteFlag(self::FLAG_INVOICE);
+            }
+        } catch (\Throwable $e) {
+            unset($e); // the merchant goes on; the cron tries again
         }
     }
 

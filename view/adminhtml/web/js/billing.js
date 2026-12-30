@@ -541,7 +541,7 @@
                     });
                     return;
                 }
-                if (op === 'payment_method' || op === 'invoice_pdf') {
+                if (op === 'invoice_pdf') {
                     var tab = window.open('', '_blank');
                     button.disabled = true;
                     post({op: op, id: id}).then(function (result) {

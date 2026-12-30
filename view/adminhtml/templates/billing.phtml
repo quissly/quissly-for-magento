@@ -23,7 +23,13 @@ $view = $block->view();
             <div class="q-settings__col">
                 <?php if (!$view['billing_open']): ?>
                     <div class="q-banner q-banner--warning">
-                        <?= $escaper->escapeHtml(__('Paid plans open soon. The free search plan is available now.')) ?>
+                        <?= $escaper->escapeHtml($view['provider'] === 'keepz'
+                            ? __('Paid plans open soon. The free search plan is available now.')
+                            : __(
+                                'Paid plans are paid by invoice. Write to %1 and we will send it and switch '
+                                . 'the plan on. The free search plan is available now.',
+                                $block::CONTACT
+                            )) ?>
                     </div>
                 <?php endif; ?>
 
@@ -453,7 +459,7 @@ $view = $block->view();
                 <?php
                 $paid = array_filter(
                     array_column($view['families'], 'plan'),
-                    static fn ($p) => $p && ($p['can_card'] || $p['pays_on_page'])
+                    static fn ($p) => $p && $p['pays_on_page']
                 );
                 ?>
                 <section class="q-section">
@@ -461,10 +467,7 @@ $view = $block->view();
                     <p class="q-text-quiet">
                         <?= $escaper->escapeHtml($view['provider'] === 'keepz'
                             ? __('Payments are processed by Keepz. Your card is never stored here.')
-                            : __(
-                                'Payments are processed by Paddle, Quissly\'s merchant of record. '
-                                . 'Your card is never stored here.'
-                            )) ?>
+                            : __('Paid plans are paid by invoice. Write to %1 to agree one.', $block::CONTACT)) ?>
                     </p>
                     <?php if ($paid !== []): ?>
                         <div class="q-list" role="list">
@@ -473,22 +476,12 @@ $view = $block->view();
                                     <div class="q-list__main">
                                         <span class="q-list__label"><?= $escaper->escapeHtml($plan['name']) ?></span>
                                         <span class="q-list__note">
-                                            <?= $escaper->escapeHtml($plan['can_card']
-                                                ? __('Card on file with Paddle')
-                                                : __(
-                                                    'Paid by card through Keepz. To use another card, cancel the '
-                                                    . 'plan and choose it again when the paid month ends.'
-                                                )) ?>
+                                            <?= $escaper->escapeHtml(__(
+                                                'Paid by card through Keepz. To use another card, cancel the '
+                                                . 'plan and choose it again when the paid month ends.'
+                                            )) ?>
                                         </span>
                                     </div>
-                                    <?php if ($plan['can_card']): ?>
-                                    <div class="q-list__aside">
-                                        <button type="button" class="q-button" data-q-op="payment_method"
-                                                data-id="<?= $escaper->escapeHtmlAttr($plan['id']) ?>">
-                                            <?= $escaper->escapeHtml(__('Update card')) ?>
-                                        </button>
-                                    </div>
-                                    <?php endif; ?>
                                 </div>
                             <?php endforeach; ?>
                         </div>
