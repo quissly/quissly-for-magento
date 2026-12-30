@@ -74,7 +74,8 @@ $view = $block->view();
                         <?php endforeach; ?>
 
                         <div class="q-stack" data-q-actions>
-                            <?php if ($plan === null || $plan['can_change'] || $plan['can_upgrade_free']): ?>
+                            <?php if ($item['pick']
+                                && ($plan === null || $plan['can_change'] || $plan['can_upgrade_free'])): ?>
                                 <button type="button" class="q-button q-button--primary"
                                         data-q-open="<?= $escaper->escapeHtmlAttr($family) ?>">
                                     <?= $escaper->escapeHtml($plan === null

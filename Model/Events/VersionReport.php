@@ -142,7 +142,7 @@ class VersionReport
      *
      * @return string
      */
-    private function installedVersion(): string
+    public function installedVersion(): string
     {
         try {
             $path = rtrim((string)$this->components->getPath(ComponentRegistrar::MODULE, 'Quissly_Search'), '/')

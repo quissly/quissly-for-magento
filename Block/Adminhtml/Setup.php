@@ -351,11 +351,17 @@ class Setup extends Template
             usort($cards, static fn (array $a, array $b): int => $a['sort'] <=> $b['sort']);
             $families[$family] = $cards;
         }
+        // Custom plans may cover one product only: the other has nothing to offer.
+        $families = array_filter($families);
 
         $current = null;
         foreach ($live as $row) {
             $current = [
-                'name' => $this->planName((string)($row['plan']['family'] ?? ''), (string)($row['plan']['tier'] ?? '')),
+                'name' => $this->planName(
+                    (string)($row['plan']['family'] ?? ''),
+                    (string)($row['plan']['tier'] ?? ''),
+                    (string)($row['plan']['name'] ?? '')
+                ),
                 'status' => (string)($row['subscription']['status'] ?? ''),
             ];
             break;
@@ -391,7 +397,7 @@ class Setup extends Template
         string $vat = ''
     ): array {
         $family = (string)$plan['family'];
-        $name = $this->planName($family, (string)($plan['tier'] ?? ''));
+        $name = $this->planName($family, (string)($plan['tier'] ?? ''), (string)($plan['name'] ?? ''));
         $free = !empty($plan['is_free']);
         $monthly = (float)($plan['price_monthly'] ?? 0);
         $annual = (float)($plan['price_annual'] ?? 0);
@@ -460,13 +466,14 @@ class Setup extends Template
     }
 
     /**
-     * "QSearch Growth", from the plan's family and tier.
+     * "QSearch Growth", from the plan's family and tier; a custom plan by the name Quissly gave it.
      *
      * @param string $family
      * @param string $tier
+     * @param string $name A custom plan's own name, '' for none
      * @return string
      */
-    public function planName(string $family, string $tier): string
+    public function planName(string $family, string $tier, string $name = ''): string
     {
         $families = ['qsearch' => 'QSearch', 'qchat' => 'QChat'];
         $tiers = [
@@ -476,7 +483,8 @@ class Setup extends Template
             'growth' => __('Growth'),
             'scale' => __('Scale'),
         ];
-        return trim(($families[$family] ?? ucfirst($family)) . ' ' . (string)($tiers[$tier] ?? ucfirst($tier)));
+        $label = $name !== '' ? $name : (string)($tiers[$tier] ?? ucfirst($tier));
+        return trim(($families[$family] ?? ucfirst($family)) . ' ' . $label);
     }
 
     /**

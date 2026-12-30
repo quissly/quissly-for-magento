@@ -12,6 +12,7 @@ use Magento\Framework\Filesystem\Driver\File;
 use Magento\Framework\Setup\ModuleContextInterface;
 use Magento\Framework\Setup\SchemaSetupInterface;
 use Magento\Framework\Setup\UninstallInterface;
+use Quissly\Search\Model\Events\InstallNotice;
 
 /**
  * Leave no trace on `module:uninstall`.
@@ -49,6 +50,7 @@ class Uninstall implements UninstallInterface
         'quissly_onboarding',
         'quissly_plan_w',
         'quissly_version_report',
+        'quissly_install_notice',
         'quissly_update',
         'quissly_order_lookup_w',
     ];
@@ -56,10 +58,12 @@ class Uninstall implements UninstallInterface
     /**
      * @param DirectoryList $directories
      * @param File $files
+     * @param InstallNotice $notice
      */
     public function __construct(
         private readonly DirectoryList $directories,
-        private readonly File $files
+        private readonly File $files,
+        private readonly InstallNotice $notice
     ) {
     }
 
@@ -72,6 +76,7 @@ class Uninstall implements UninstallInterface
      */
     public function uninstall(SchemaSetupInterface $setup, ModuleContextInterface $context): void
     {
+        $this->notice->removed(time()); // while its record is still there
         $setup->startSetup();
         $connection = $setup->getConnection();
 

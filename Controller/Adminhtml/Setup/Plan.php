@@ -119,9 +119,10 @@ class Plan extends Action implements HttpPostActionInterface
                     return $result->setData(['ok' => false, 'message' => (string)__('Choose a plan to continue.')]);
                 }
                 $family = (string)($plan['family'] ?? 'qsearch');
+                $label = (string)($plan['name'] ?? '') ?: ucfirst((string)($plan['tier'] ?? ''));
                 $this->onboarding->invoiceChosen(
                     $planId,
-                    trim(($family === 'qchat' ? 'QChat' : 'QSearch') . ' ' . ucfirst((string)($plan['tier'] ?? ''))),
+                    trim(($family === 'qchat' ? 'QChat' : 'QSearch') . ' ' . $label),
                     $family,
                     (string)$request->getParam('billing_cycle')
                 );

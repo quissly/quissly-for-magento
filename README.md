@@ -167,7 +167,11 @@ single website, or give each website its own Quissly connection.
   is sent as anonymous.
 - Each search tells Quissly `customer:<id>` for a signed-in customer or `guest:<random id>`, plus
   the device type and operating system. Shopping activity sends product ids, quantities, prices and
-  order totals. **No name, email, address or IP address is ever sent.**
+  order totals. **No shopper's name, email, address or IP address is ever sent.**
+- **Installation notice:** once, when the module is first installed, Quissly is told that your store has
+  it: the store's address, name and contact email, the module's, Magento's and
+  PHP's versions, the store's country and language. An update sends nothing.
+  Removing it with `bin/magento module:uninstall` is told the same way.
 - Credentials are encrypted with Magento's own encryption and never reach the browser or the logs.
 
 ## Check the safety net (optional, two minutes)

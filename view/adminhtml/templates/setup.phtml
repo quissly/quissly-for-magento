@@ -262,14 +262,18 @@ $rows = [
                 <?php /* Each option says what it adds, so nobody has to know what QSearch or QChat is. */ ?>
                 <p class="q-listhead" id="q-want"><?= $escaper->escapeHtml(__('What do you want on your store?')) ?></p>
                 <div class="q-tabs q-tabs--choices" role="tablist" aria-labelledby="q-want">
+                    <?php if (isset($plans['families']['qsearch'])): ?>
                     <button type="button" role="tab" data-q-tab="qsearch" aria-selected="true">
                         <strong><?= $escaper->escapeHtml(__('Search')) ?></strong>
                         <small><?= $escaper->escapeHtml(__('A smarter search bar')) ?></small>
                     </button>
+                    <?php endif; ?>
+                    <?php if (isset($plans['families']['qchat'])): ?>
                     <button type="button" role="tab" data-q-tab="qchat" aria-selected="false">
                         <strong><?= $escaper->escapeHtml(__('Chat')) ?></strong>
                         <small><?= $escaper->escapeHtml(__('An AI shopping assistant')) ?></small>
                     </button>
+                    <?php endif; ?>
                 </div>
                 <div data-q-plan-picker>
                     <?php foreach ($plans['families'] as $family => $cards): ?>
@@ -383,11 +387,14 @@ $rows = [
                     <button type="button" class="q-btn q-btn--quiet q-btn--small" data-q-compare>
                         <?= $escaper->escapeHtml(__('Compare all features')) ?>
                     </button>
+                    <?php $allCards = array_merge([], ...array_values($plans['families'])); ?>
+                    <?php if (in_array(true, array_column($allCards, 'popular'), true)): ?>
                     <span class="q-compare-row__note">
                         <?= $escaper->escapeHtml(
                             __('Not sure? Growth is our most popular plan, and you can change anytime.')
                         ) ?>
                     </span>
+                    <?php endif; ?>
                 </div>
                 <div class="q-notice" data-q-pay hidden>
                     <?= $escaper->escapeHtml(__(

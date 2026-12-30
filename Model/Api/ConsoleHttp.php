@@ -27,10 +27,10 @@ class ConsoleHttp
     /**
      * Send one request.
      *
-     * @param string $method GET or PUT
+     * @param string $method GET, POST or PUT
      * @param string $url
      * @param array $headers name => value
-     * @param string|null $body JSON body (PUT)
+     * @param string|null $body JSON body (POST, PUT)
      * @param int $timeout seconds
      * @return array{status:int, body:string}|null
      */
@@ -47,9 +47,11 @@ class ConsoleHttp
             $curl->addHeader($name, $value);
         }
         try {
-            if ($method === 'PUT') {
+            if ($method === 'PUT' || $method === 'POST') {
                 $curl->addHeader('Content-Type', 'application/json');
-                $curl->setOption(CURLOPT_CUSTOMREQUEST, 'PUT');
+                if ($method === 'PUT') {
+                    $curl->setOption(CURLOPT_CUSTOMREQUEST, 'PUT');
+                }
                 $curl->post($url, (string)$body);
             } else {
                 $curl->get($url);

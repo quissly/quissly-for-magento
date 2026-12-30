@@ -127,11 +127,19 @@ class Billing extends Setup
             $plan = isset($live[$family])
                 ? $this->livePlan($live[$family], $cards, $currency, $terms, $unpaid)
                 : null;
+            $ended = $plan === null ? $this->endedBanners($family, $cards, $unpaid) : [];
+            // Custom plans may cover one product only: the other has nothing to offer.
+            if ($plan === null && $familyCards === [] && $ended === []) {
+                continue;
+            }
+            $pickable = array_filter($familyCards, static fn (array $c) => $plan === null
+                || ($c['id'] !== $plan['plan_id'] && (!$c['free'] || $plan['can_upgrade_free'])));
             $families[$family] = [
                 'label' => $family === 'qchat' ? (string)__('Chat') : (string)__('Search'),
                 'cards' => $familyCards,
                 'plan' => $plan,
-                'ended' => $plan === null ? $this->endedBanners($family, $cards, $unpaid) : [],
+                'ended' => $ended,
+                'pick' => $pickable !== [],
             ];
             if ($plan === null) {
                 continue;
@@ -512,7 +520,8 @@ class Billing extends Setup
             'id' => $id,
             'name' => $card['name'] ?? $this->planName(
                 (string)($row['plan']['family'] ?? ''),
-                (string)($row['plan']['tier'] ?? '')
+                (string)($row['plan']['tier'] ?? ''),
+                (string)($row['plan']['name'] ?? '')
             ),
             'plan_id' => (string)($sub['plan_id'] ?? ''),
             'status_label' => [

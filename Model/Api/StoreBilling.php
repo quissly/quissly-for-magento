@@ -43,14 +43,16 @@ class StoreBilling
     }
 
     /**
-     * Every plan a store can buy, or null when Quissly could not be reached.
+     * Every plan this store can buy, or null when Quissly could not be reached.
+     *
+     * The key goes along when there is one: a store Quissly made custom plans for is listed those instead.
      *
      * @param int|null $websiteId
      * @return array|null {billing_open, currency, trial_days, plans[]}
      */
     public function plans(?int $websiteId = null): ?array
     {
-        $result = $this->request('GET', '/plans', $websiteId, null, false);
+        $result = $this->request('GET', '/plans', $websiteId, null, $this->settings->apiToken($websiteId) !== null);
         return $result['ok'] && is_array($result['data']['plans'] ?? null) ? $result['data'] : null;
     }
 
